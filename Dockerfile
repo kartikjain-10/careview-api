@@ -2,6 +2,9 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
+# Model cache inside /app so a non-root runtime user (Hugging Face Spaces runs as uid 1000) can read it.
+ENV HF_HOME=/app/.cache/huggingface
+
 # System deps for sentence-transformers + chromadb
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
@@ -10,7 +13,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Install Python dependencies (cached layer)
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# CPU-only torch first: the default wheel pulls ~3 GB of CUDA libraries the server can't use.
+RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu \
+    && pip install --no-cache-dir -r requirements.txt
 
 # Copy application source
 COPY app/ ./app/
@@ -25,7 +30,7 @@ SentenceTransformer('BAAI/bge-small-en-v1.5')" || \
 
 # Persistent data directories (Render mounts a disk here in paid tier;
 # on free tier data survives restarts but resets on redeploy — fine for now)
-RUN mkdir -p data/chroma data/uploads
+RUN mkdir -p data/chroma data/uploads .cache/huggingface && chmod -R 777 /app/data /app/.cache
 
 EXPOSE 8000
 

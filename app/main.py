@@ -12,6 +12,8 @@ from app.api.v1.endpoints.habits import router as habits_router
 from app.api.v1.endpoints.documents import router as documents_router
 from app.api.v1.endpoints.health import router as health_router
 from app.api.v1.endpoints.insights import router as insights_router
+from app.api.v1.endpoints.fitbit import router as fitbit_router
+from app.api.v1.endpoints.google_health import router as google_health_router
 from app.api.v1.endpoints.wearable import router as wearable_router
 from app.api.v1.endpoints.nori import router as nori_router
 from app.api.v1.endpoints.whatsapp import router as whatsapp_router
@@ -46,7 +48,7 @@ def create_app() -> FastAPI:
         allow_origins=origins,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "Accept"],
+        allow_headers=["Authorization", "Content-Type", "Accept", "X-Access-Key"],
     )
     app.add_middleware(FirebaseAuthMiddleware)
 
@@ -61,6 +63,8 @@ def create_app() -> FastAPI:
     app.include_router(habits_router,      prefix=prefix)
     app.include_router(insights_router,    prefix=prefix)
     app.include_router(wearable_router,    prefix=prefix)
+    app.include_router(fitbit_router,        prefix=prefix)
+    app.include_router(google_health_router, prefix=prefix)
     app.include_router(documents_router,   prefix=prefix)
     app.include_router(nori_router,        prefix=prefix)
     app.include_router(whatsapp_router,    prefix=prefix)

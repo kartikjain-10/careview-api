@@ -313,3 +313,27 @@ CREATE_DOCTOR_SHARES_TOKEN_INDEX = """
 CREATE INDEX IF NOT EXISTS idx_doctor_shares_token
     ON doctor_shares (token);
 """
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Fitbit OAuth tokens
+# ─────────────────────────────────────────────────────────────────────────────
+
+CREATE_FITBIT_TOKENS_TABLE = """
+CREATE TABLE IF NOT EXISTS fitbit_tokens (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id         TEXT    NOT NULL,
+    member_id       TEXT    NOT NULL,
+    access_token    TEXT    NOT NULL,
+    refresh_token   TEXT    NOT NULL,
+    expires_at      TEXT    NOT NULL,
+    fitbit_user_id  TEXT,
+    created_at      TEXT    NOT NULL DEFAULT (datetime('now')),
+    updated_at      TEXT    NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (user_id, member_id)
+);
+"""
+
+CREATE_FITBIT_TOKENS_INDEX = """
+CREATE INDEX IF NOT EXISTS idx_fitbit_tokens_member
+    ON fitbit_tokens (member_id);
+"""

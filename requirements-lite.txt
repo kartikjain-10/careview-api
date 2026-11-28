@@ -1,0 +1,18 @@
+# Lite build for small hosts (e.g. Render free, 512 MB): no torch / sentence-transformers.
+# Run with ENABLE_LOCAL_EMBEDDINGS=false. Keep in sync with requirements.txt.
+fastapi==0.115.5
+uvicorn[standard]==0.32.1
+pydantic==2.10.3
+pydantic-settings==2.6.1
+python-multipart==0.0.17
+
+langchain==0.3.13
+langchain-community==0.3.13
+langchain-chroma==0.1.4
+langchain-groq==0.2.3
+chromadb==0.5.23
+
+pypdf==5.1.0
+aiosqlite==0.20.0
+firebase-admin==6.6.0
+httpx==0.28.1

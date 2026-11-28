@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hmac
 import os
 
 import firebase_admin
@@ -14,6 +15,7 @@ from app.core.config import Settings, settings as _settings
 # Always-public paths — no token required
 _PUBLIC_PREFIXES = (
     "/api/v1/health",
+    "/api/v1/google-health/callback",    # OAuth callback from Google — no header; state is HMAC-signed
     "/docs",
     "/redoc",
     "/openapi.json",
@@ -64,6 +66,9 @@ def init_firebase(settings: Settings) -> None:
 
 class FirebaseAuthMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
+        # Let CORS preflight pass through so CORSMiddleware can add headers
+        if request.method == "OPTIONS":
+            return await call_next(request)
         if not _is_protected(request.url.path) or _is_public(request.method, request.url.path):
             return await call_next(request)
 
@@ -77,6 +82,10 @@ class FirebaseAuthMiddleware(BaseHTTPMiddleware):
         # Only allowed when ALLOW_DEMO_AUTH=true is explicitly set.
         # This must NEVER be enabled in production.
         if _settings.allow_demo_auth and token.startswith("demo-"):
+            if _settings.access_password and not hmac.compare_digest(
+                request.headers.get("X-Access-Key", "").encode(), _settings.access_password.encode()
+            ):
+                return JSONResponse({"detail": "Access password required"}, status_code=401)
             email = token.replace("demo-", "")
             request.state.uid = token
             request.state.email = email if "@" in email else f"{email}@demo.local"

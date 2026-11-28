@@ -7,6 +7,8 @@ class Settings(BaseSettings):
     # AI — no default; app will fail at startup if key is missing
     groq_api_key: str
     chroma_persist_dir: str = "./data/chroma"
+    # False on small hosts: skips the torch embedding model, so document search (Nori, uploads, AI insights) is unavailable.
+    enable_local_embeddings: bool = True
 
     # DB
     sqlite_db_path: str = "./data/careview.db"
@@ -20,6 +22,8 @@ class Settings(BaseSettings):
 
     # Demo auth — ONLY enable in non-production environments
     allow_demo_auth: bool = False
+    # Shared password required alongside demo tokens (X-Access-Key header). Set it on any public deployment.
+    access_password: str = ""
 
     # Email (Resend)
     resend_api_key: str = ""
@@ -29,6 +33,16 @@ class Settings(BaseSettings):
     twilio_account_sid: str = ""
     twilio_auth_token: str = ""
     twilio_whatsapp_from: str = "whatsapp:+14155238886"
+
+    # Fitbit OAuth — register at dev.fitbit.com
+    fitbit_client_id: str = ""
+    fitbit_client_secret: str = ""
+    fitbit_redirect_uri: str = "http://localhost:8000/api/v1/fitbit/callback"
+
+    # Google Health OAuth — from Google Cloud Console
+    google_health_client_id: str = ""
+    google_health_client_secret: str = ""
+    google_health_redirect_uri: str = "http://localhost:8000/api/v1/google-health/callback"
 
     # Super-admin seed email — default empty; must be set explicitly via env
     admin_seed_email: str = ""

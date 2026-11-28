@@ -24,6 +24,7 @@ from app.db.models import (
     CREATE_MEMBER_BADGES_TABLE,
     CREATE_ONBOARDING_STATES_TABLE,
     CREATE_DOCTOR_SHARES_TABLE, CREATE_DOCTOR_SHARES_GROUP_INDEX, CREATE_DOCTOR_SHARES_TOKEN_INDEX,
+    CREATE_FITBIT_TOKENS_TABLE, CREATE_FITBIT_TOKENS_INDEX,
 )
 
 
@@ -82,6 +83,10 @@ async def init_db(settings: Settings) -> None:
         await db.execute(CREATE_DOCTOR_SHARES_TABLE)
         await db.execute(CREATE_DOCTOR_SHARES_GROUP_INDEX)
         await db.execute(CREATE_DOCTOR_SHARES_TOKEN_INDEX)
+
+        # Fitbit
+        await db.execute(CREATE_FITBIT_TOKENS_TABLE)
+        await db.execute(CREATE_FITBIT_TOKENS_INDEX)
 
         await db.commit()
 

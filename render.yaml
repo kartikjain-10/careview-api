@@ -1,18 +1,35 @@
+# Render Blueprint — free web service running the lite image (no torch).
+# Values marked `sync: false` are entered in the Render dashboard when you create the Blueprint.
 services:
   - type: web
     name: careview-api
     runtime: docker
-    dockerfilePath: ./Dockerfile
-    envVars:
-      - key: GROQ_API_KEY
-        sync: false                  # set manually in Render dashboard
-      - key: FIREBASE_PROJECT_ID
-        value: parent-health-app
-      - key: CHROMA_PERSIST_DIR
-        value: ./data/chroma
-      - key: SQLITE_DB_PATH
-        value: ./data/careview.db
-      - key: GOOGLE_APPLICATION_CREDENTIALS
-        value: ""                    # set if you upload a service-account.json
+    plan: free
+    dockerfilePath: ./Dockerfile.lite
     healthCheckPath: /api/v1/health
     autoDeploy: true
+    envVars:
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GOOGLE_HEALTH_CLIENT_ID
+        sync: false
+      - key: GOOGLE_HEALTH_CLIENT_SECRET
+        sync: false
+      - key: ACCESS_PASSWORD
+        sync: false
+      - key: ADMIN_SEED_EMAIL
+        sync: false
+      - key: GOOGLE_HEALTH_REDIRECT_URI
+        value: https://careview-api.onrender.com/api/v1/google-health/callback
+      - key: APP_BASE_URL
+        value: https://careview-console.vercel.app
+      - key: ALLOW_DEMO_AUTH
+        value: "true"
+      - key: ENABLE_LOCAL_EMBEDDINGS
+        value: "false"
+      - key: SQLITE_DB_PATH
+        value: ./data/careview.db
+      - key: CHROMA_PERSIST_DIR
+        value: ./data/chroma
+      - key: FIREBASE_PROJECT_ID
+        value: parent-health-app

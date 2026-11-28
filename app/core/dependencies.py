@@ -23,6 +23,8 @@ def get_llm(s: Settings = Depends(get_settings)) -> ChatGroq:
 
 
 def get_vectorstore(s: Settings = Depends(get_settings)) -> Chroma:
+    if not s.enable_local_embeddings:
+        raise HTTPException(status_code=503, detail="Document search isn't available on this server.")
     return build_vectorstore(s)
 
 
