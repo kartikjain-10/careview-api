@@ -6,6 +6,15 @@ class Settings(BaseSettings):
 
     # AI — no default; app will fail at startup if key is missing
     groq_api_key: str
+    # Second chat model: free Gemma 4 via OpenRouter
+    openrouter_api_key: str = ""
+    openrouter_model: str = "google/gemma-4-31b-it:free"
+    # Sarvam AI chat (api-subscription-key auth)
+    sarvam_api_key: str = ""
+    sarvam_model: str = "sarvam-105b-conversations"
+    # Third chat model: MedGemma via a local Ollama server (not available on small hosts)
+    ollama_base_url: str = "http://localhost:11434"
+    ollama_medgemma_model: str = "medgemma:4b"
     chroma_persist_dir: str = "./data/chroma"
     # False on small hosts: skips the torch embedding model, so document search (Nori, uploads, AI insights) is unavailable.
     enable_local_embeddings: bool = True

@@ -19,6 +19,10 @@ services:
         sync: false
       - key: ADMIN_SEED_EMAIL
         sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: SARVAM_API_KEY
+        sync: false
       - key: GOOGLE_HEALTH_REDIRECT_URI
         value: https://careview-api.onrender.com/api/v1/google-health/callback
       - key: APP_BASE_URL

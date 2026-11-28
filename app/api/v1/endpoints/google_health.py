@@ -16,6 +16,7 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 from datetime import datetime, timedelta
 from typing import Optional
 from urllib.parse import urlencode
@@ -692,8 +693,8 @@ async def _metrics_payload(headers: dict, days: int) -> dict:
     end = today + timedelta(days=1)
     start = end - timedelta(days=days)
     prev_start = start - timedelta(days=days)
-    baseline_start = end - timedelta(days=BASELINE_DAYS + 1)
-    fetch_start = min(prev_start, baseline_start)
+    # Reach back far enough that the first day in range has a full 14-day scoring baseline.
+    fetch_start = min(prev_start, start - timedelta(days=BASELINE_DAYS))
     sem = asyncio.Semaphore(8)
 
     async with httpx.AsyncClient(timeout=30) as client:
@@ -736,7 +737,7 @@ async def _metrics_payload(headers: dict, days: int) -> dict:
     # Today's activity is partial; leave it out of multi-day activity averages so it doesn't drag them down.
     activity_keys = {"steps", "active_minutes", "calories", "distance"}
     summary = {}
-    for key in list(ROLLUP_METRICS) + ["resting_hr", "hrv", "sleep_hours"]:
+    for key in list(ROLLUP_METRICS) + ["resting_hr", "hrv", "sleep_hours", "sleep_deep_min"]:
         rows = [d for d in cur if not (days > 1 and key in activity_keys and d["date"] == today.isoformat())]
         s = _stats([d[key] for d in rows])
         p = _stats([d[key] for d in prev])
@@ -745,16 +746,34 @@ async def _metrics_payload(headers: dict, days: int) -> dict:
             s["change_pct"] = _pct(s["avg"], p["avg"] if p else None)
             summary[key] = s
 
-    # Fixed baseline (previous 14 days) so scores don't change with the selected range.
-    base_rows = [row(baseline_start + timedelta(days=i)) for i in range(BASELINE_DAYS)]
-    baseline = {k: (_stats([d[k] for d in base_rows]) or {}).get("avg") for k in ("resting_hr", "hrv")}
+    # Each day is scored against the 14 days before it, so a day's score is the same in every range.
+    rows_by_date = {d["date"]: d for d in prev + cur}
+
+    def day_scores(r: dict) -> dict:
+        d0 = datetime.fromisoformat(r["date"]).date()
+        window = [rows_by_date.get(str(d0 - timedelta(days=i))) or row(d0 - timedelta(days=i))
+                  for i in range(1, BASELINE_DAYS + 1)]
+        base = {k: (_stats([w[k] for w in window]) or {}).get("avg") for k in ("resting_hr", "hrv")}
+        return _scores(r, base)
+
+    for r in cur:
+        r["scores"] = day_scores(r)
     today_row = cur[-1]
+
+    def avg_score(key: str) -> Optional[int]:
+        # Today's activity is partial, so it's left out of multi-day activity averages.
+        vals = [r["scores"][key] for r in cur
+                if r["scores"][key] is not None and not (days > 1 and key == "activity" and r["date"] == today.isoformat())]
+        return round(sum(vals) / len(vals)) if vals else None
+
+    range_scores = today_row["scores"] if days == 1 else {k: avg_score(k) for k in ("sleep", "recovery", "activity")}
 
     return {
         "range": {"days": days, "start": str(start), "end": str(today)},
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "today": today_row,
-        "scores": _scores(today_row, baseline),
+        "scores": range_scores,
+        "scores_today": today_row["scores"],
         "series": cur,
         "summary": summary,
         "insights": _insights(cur, prev, summary, days),
@@ -791,7 +810,56 @@ async def metrics(
 class ChatRequest(BaseModel):
     message: str
     member_id: str = "self"
-    context: Optional[dict] = None  # diagnostic data passed from the frontend
+    context: Optional[dict] = None  # metrics/diagnostic data passed from the frontend
+    model: str = "groq"
+
+
+def _chat_providers(settings: Settings) -> dict:
+    """All OpenAI-compatible chat endpoints. `merge_system`: Gemma has no system role."""
+    return {
+        "groq": {
+            "label": "Groq · Qwen3", "url": "https://api.groq.com/openai/v1/chat/completions",
+            "key": settings.groq_api_key, "model": "qwen/qwen3.8-27b", "timeout": 30, "merge_system": False,
+        },
+        "gemma": {
+            "label": "Gemma 4 (free)", "url": "https://openrouter.ai/api/v1/chat/completions",
+            "key": settings.openrouter_api_key, "model": settings.openrouter_model, "timeout": 60, "merge_system": True,
+        },
+        "sarvam": {
+            "label": "Sarvam 105B", "url": "https://api.sarvam.ai/v1/chat/completions",
+            "key": settings.sarvam_api_key, "model": settings.sarvam_model, "timeout": 60, "merge_system": False,
+            "auth_header": "api-subscription-key",
+        },
+        "medgemma": {
+            "label": "MedGemma 4B (local)", "url": f"{settings.ollama_base_url.rstrip('/')}/v1/chat/completions",
+            "key": "ollama", "model": settings.ollama_medgemma_model, "timeout": 180, "merge_system": True,
+        },
+    }
+
+
+async def _provider_status(pid: str, p: dict, settings: Settings) -> tuple:
+    if pid == "medgemma":
+        try:
+            async with httpx.AsyncClient(timeout=1.5) as client:
+                r = await client.get(f"{settings.ollama_base_url.rstrip('/')}/api/tags")
+            names = {m.get("name") for m in r.json().get("models", [])}
+            if p["model"] in names or f"{p['model']}:latest" in names:
+                return True, None
+            return False, f"Run `ollama pull {p['model']}` on the server"
+        except Exception:
+            return False, "Only available when the backend runs next to Ollama"
+    if not p["key"]:
+        return False, "API key not configured on the server"
+    return True, None
+
+
+@router.get("/chat/models")
+async def chat_models(settings: Settings = Depends(get_settings), current_user: dict = Depends(get_current_user)):
+    out = []
+    for pid, p in _chat_providers(settings).items():
+        ok, reason = await _provider_status(pid, p, settings)
+        out.append({"id": pid, "label": p["label"], "model": p["model"], "available": ok, "reason": reason})
+    return {"models": out}
 
 
 @router.post("/chat")
@@ -800,9 +868,14 @@ async def health_chat(
     settings: Settings = Depends(get_settings),
     current_user: dict = Depends(get_current_user),
 ):
-    """Groq AI health assistant — analyzes the user's Fitbit/Google Fitness data."""
-    if not settings.groq_api_key:
-        raise HTTPException(status_code=503, detail="Groq API key not configured")
+    """Health assistant over the user's wearable data, using the chosen model."""
+    providers = _chat_providers(settings)
+    provider = providers.get(body.model)
+    if not provider:
+        raise HTTPException(status_code=400, detail=f"Unknown model '{body.model}'")
+    ok, reason = await _provider_status(body.model, provider, settings)
+    if not ok:
+        raise HTTPException(status_code=503, detail=f"{provider['label']} unavailable: {reason}")
 
     # Build health context string from diagnostic data passed by frontend
     ctx = body.context or {}
@@ -847,26 +920,28 @@ Guidelines:
 - Keep responses under 200 words unless the user asks for detail
 - Use plain language, no jargon"""
 
-    async with httpx.AsyncClient(timeout=30) as client:
-        resp = await client.post(
-            "https://api.groq.com/openai/v1/chat/completions",
-            headers={
-                "Authorization": f"Bearer {settings.groq_api_key}",
-                "Content-Type": "application/json",
-            },
-            json={
-                "model": "qwen/qwen3.8-27b",
-                "messages": [
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": body.message},
-                ],
-                "max_tokens": 400,
-                "temperature": 0.5,
-            },
-        )
+    if provider["merge_system"]:
+        messages = [{"role": "user", "content": f"{system_prompt}\n\nUser question: {body.message}"}]
+    else:
+        messages = [{"role": "system", "content": system_prompt}, {"role": "user", "content": body.message}]
+
+    try:
+        async with httpx.AsyncClient(timeout=provider["timeout"]) as client:
+            resp = await client.post(
+                provider["url"],
+                headers={
+                    **({provider["auth_header"]: provider["key"]} if provider.get("auth_header")
+                       else {"Authorization": f"Bearer {provider['key']}"}),
+                    "Content-Type": "application/json",
+                },
+                json={"model": provider["model"], "messages": messages, "max_tokens": 500, "temperature": 0.5},
+            )
+    except httpx.TimeoutException:
+        raise HTTPException(status_code=504, detail=f"{provider['label']} took too long to respond")
 
     if resp.status_code != 200:
-        raise HTTPException(status_code=502, detail=f"Groq API error: {resp.text[:200]}")
+        raise HTTPException(status_code=502, detail=f"{provider['label']} error: {resp.text[:200]}")
 
-    reply = resp.json()["choices"][0]["message"]["content"]
-    return {"reply": reply, "model": "qwen/qwen3.8-27b"}
+    reply = resp.json()["choices"][0]["message"]["content"] or ""
+    reply = re.sub(r"<think>.*?</think>", "", reply, flags=re.S).strip()
+    return {"reply": reply, "model": provider["model"], "provider": body.model}
